@@ -1,4 +1,5 @@
 import { asyncHandler } from '../utils/async-handler';
+import { getQueryString } from '../utils/query';
 import {
   createRecord,
   getRecordBySlug,
@@ -17,7 +18,10 @@ export const listTravelStyles = asyncHandler(async (req, res) => {
     // The CMS order (Great Migration first, Day Safaris last), not newest first.
     orderBy: 'sort_order',
     ascending: true,
-    tieBreaker: 'name'
+    tieBreaker: 'name',
+    // `fields=nav`: names and links only, for the site footer, which loads on
+    // every page. Full rows carry every page section (about 200 KB for eight).
+    select: getQueryString(req.query, 'fields') === 'nav' ? 'id,name,slug,sort_order' : undefined
   });
 });
 
