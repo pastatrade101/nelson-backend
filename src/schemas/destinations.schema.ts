@@ -36,7 +36,11 @@ export const destinationCreateSchema = z.object({
   // Validated loosely — a block only needs a string `type` — so the editorial schema
   // can evolve without backend changes. Rendered by the frontend DestinationGuide.
   guide: z.array(z.object({ type: z.string() }).passthrough()).optional().nullable(),
-  guide_reviewed_at: z.string().optional().nullable()
+  guide_reviewed_at: z.string().optional().nullable(),
+  // The destination page's own content outside the guide (jsonb object): short
+  // name, "In short", "Why" cards, "Your way" sections, a guide's quote, the
+  // destinations it pairs with. Loose for the same reason as `guide`.
+  page: z.record(z.unknown()).optional().nullable()
 });
 
 export const destinationUpdateSchema = destinationCreateSchema.partial();
