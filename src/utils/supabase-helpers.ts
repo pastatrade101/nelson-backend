@@ -43,7 +43,7 @@ const THUMBNAIL_COLUMNS: Record<string, string[]> = {
 
 // Attach `<column>_thumbnail` to rows in place when a media_library thumbnail
 // exists for that image URL. Non-fatal: any failure just leaves the originals.
-const attachThumbnails = async (table: string, rows: Array<Record<string, unknown>>) => {
+export const attachThumbnails = async (table: string, rows: Array<Record<string, unknown>>) => {
   const columns = THUMBNAIL_COLUMNS[table];
   if (!columns?.length || !rows.length) return;
 

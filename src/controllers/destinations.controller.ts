@@ -2,12 +2,14 @@ import { AppError, sendSuccess } from '../utils/api-response';
 import { supabase } from '../config/supabase';
 import { asyncHandler } from '../utils/async-handler';
 import {
+  attachThumbnails,
   createRecord,
   getRecordBySlug,
   listRecords,
   softDeleteRecord,
   updateRecord
 } from '../utils/supabase-helpers';
+import { publishIssues, taxonomyIssues } from '../utils/destination-taxonomy';
 
 /**
  * The countries we actually run trips in — distinct `country` values across
@@ -39,24 +41,73 @@ export const listDestinations = asyncHandler(async (req, res) => {
     // detail-only fields) so a list of destinations isn't ~50KB/row. The full
     // guide is still returned by the get-by-slug detail endpoint.
     select:
-      'id, name, slug, country, region, location, short_description, description, image_url, main_image_url, banner_image_url, latitude, longitude, score_wildlife, score_luxury, score_family, score_photography, score_adventure, score_budget_from, status, is_featured, meta_title, meta_description, og_image_url, updated_at',
+      'id, name, slug, country, region, location, short_description, description, image_url, main_image_url, banner_image_url, latitude, longitude, score_wildlife, score_luxury, score_family, score_photography, score_adventure, score_budget_from, status, is_featured, meta_title, meta_description, og_image_url, updated_at, kind, hub, parent_id, sort_order, also_in_hubs',
     searchColumns: ['name', 'country', 'region', 'location', 'short_description', 'description'],
     statusColumn: 'status',
     defaultStatus: 'published',
-    // Lets a country hub ask for just its own destinations.
-    filters: ['country']
+    // The editors' order, never date added (which listed Kenya first).
+    orderBy: 'sort_order',
+    ascending: true,
+    tieBreaker: 'slug',
+    // Lets a country hub, a hub page or a region ask for just its own destinations.
+    filters: ['country', 'hub', 'kind', 'parent_id']
   });
 });
+
+/**
+ * Every published destination in the hub hierarchy, lean: what the menu, the
+ * /destinations directory, hub and region pages and breadcrumbs are built
+ * from. No long text, so the layout can load it on every page.
+ */
+const TREE_FIELDS =
+  'id, name, slug, kind, hub, region, parent_id, sort_order, also_in_hubs, country, location, short_description, main_image_url, image_url, updated_at, trust_line:page->>trust_line';
+
+export const listDestinationTree = asyncHandler(async (_req, res) => {
+  const { data, error } = await supabase
+    .from('destinations')
+    .select(TREE_FIELDS)
+    .is('deleted_at', null)
+    .eq('status', 'published')
+    .order('sort_order', { ascending: true })
+    .order('name', { ascending: true })
+    .limit(500);
+  if (error) throw new AppError('Unable to fetch the destination tree.', 500, [error]);
+  const items = (data ?? []) as unknown as Array<Record<string, unknown>>;
+  await attachThumbnails('destinations', items);
+  return sendSuccess(res, 'Destination tree fetched successfully.', { items });
+});
+
+/** Refuse a save that would publish a record the site cannot show properly. */
+const assertPublishable = (record: Record<string, unknown>) => {
+  const issues = record.status === 'published' ? publishIssues(record) : taxonomyIssues(record);
+  if (issues.length) {
+    throw new AppError(
+      record.status === 'published' ? `This destination can't be published yet: ${issues.join(' ')}` : issues.join(' '),
+      422,
+      issues.map((message) => ({ message }))
+    );
+  }
+};
 
 export const getDestination = asyncHandler(async (req, res) => {
   return getRecordBySlug(res, 'destinations', req.params.slug);
 });
 
 export const createDestination = asyncHandler(async (req, res) => {
+  assertPublishable({ ...req.body, slug: req.body.slug ?? '' });
   return createRecord(req, res, 'destinations', req.body, { slugSource: 'name' });
 });
 
 export const updateDestination = asyncHandler(async (req, res) => {
+  // The admin sends only changed fields; check the record as it will be.
+  const { data: current, error } = await supabase
+    .from('destinations')
+    .select('slug, status, kind, hub, region, country, short_description, main_image_url, image_url')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (error) throw new AppError('Unable to fetch destination.', 500, [error]);
+  if (!current) throw new AppError('Record not found.', 404);
+  assertPublishable({ ...current, ...req.body });
   return updateRecord(req, res, 'destinations', req.params.id, req.body, { slugSource: 'name' });
 });
 

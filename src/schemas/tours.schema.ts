@@ -50,7 +50,10 @@ export const tourCreateSchema = z.object({
   not_suited_for: z.string().max(600).optional().nullable(),
   comfort_tiers: z.array(z.enum(['essential', 'classic', 'luxury', 'ultra_luxury'])).max(4).optional(),
   // The line under "Prices for this safari" (2026-11-18-tour-price-grid.sql).
-  price_note: z.string().max(240).optional().nullable()
+  price_note: z.string().max(240).optional().nullable(),
+  // "Flights in this itinerary" (2026-11-30-flights.sql): the flight routes
+  // this safari uses. Tour pages link them; route pages list the tour.
+  flight_route_ids: z.array(z.string().uuid()).max(12).optional()
 });
 
 export const tourUpdateSchema = tourCreateSchema.partial();

@@ -45,7 +45,11 @@ export const ANALYTICS_EVENT_NAMES = [
   'price_cell_click',
   'enquiry_step1_view',
   'enquiry_step2_view',
-  'enquiry_submit'
+  'enquiry_submit',
+  // The safari flights hub and route pages (2026-11-30).
+  'flights_filter',
+  'flights_route_click',
+  'flights_cta_click'
 ] as const;
 
 export type AnalyticsEventName = (typeof ANALYTICS_EVENT_NAMES)[number];
@@ -106,6 +110,14 @@ export const trackEventSchema = z.object({
   estimated_total: z.coerce.number().nonnegative().optional().nullable(),
   entry_point: shortStr(64),
   value: z.coerce.number().nonnegative().optional().nullable(),
+  // Safari flights: the route finder's From and To, the route clicked, the
+  // page block a button sits in, and which flights page the event came from.
+  flight_from: shortStr(16),
+  flight_to: shortStr(16),
+  route_slug: shortStr(128),
+  block: z.coerce.number().int().min(1).max(20).optional().nullable(),
+  page: shortStr(64),
+  source: shortStr(128),
   metadata: z.record(z.unknown()).optional().nullable()
 });
 

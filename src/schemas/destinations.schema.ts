@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DESTINATION_KINDS, HUB_KEYS } from '../utils/destination-taxonomy';
 
 const statusSchema = z.enum(['draft', 'published', 'archived']);
 const optionalUrl = z.union([z.string().url(), z.literal('')]).optional().nullable();
@@ -40,7 +41,14 @@ export const destinationCreateSchema = z.object({
   // The destination page's own content outside the guide (jsonb object): short
   // name, "In short", "Why" cards, "Your way" sections, a guide's quote, the
   // destinations it pairs with. Loose for the same reason as `guide`.
-  page: z.record(z.unknown()).optional().nullable()
+  page: z.record(z.unknown()).optional().nullable(),
+  // Place in the hub hierarchy (Hub > Region > Place). Region is the existing
+  // `region` column, checked against the hub's fixed list in the controller.
+  kind: z.enum(DESTINATION_KINDS).optional().nullable(),
+  hub: z.enum(HUB_KEYS).optional().nullable(),
+  parent_id: z.string().uuid().optional().nullable(),
+  sort_order: z.coerce.number().int().min(0).max(9999).optional(),
+  also_in_hubs: z.array(z.enum(HUB_KEYS)).optional()
 });
 
 export const destinationUpdateSchema = destinationCreateSchema.partial();
