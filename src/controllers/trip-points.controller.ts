@@ -7,7 +7,7 @@ import {
   updateRecord
 } from '../utils/supabase-helpers';
 
-const select = '*, destinations(name,slug)';
+const select = '*, destinations(id,name,slug)';
 
 export const listTripPoints = asyncHandler(async (req, res) => {
   return listRecords(req, res, {

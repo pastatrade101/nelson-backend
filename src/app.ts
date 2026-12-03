@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 
 import { cacheStats, publicCache, publicCacheHeaders } from './middleware/cache.middleware';
+import { localizeResponses } from './middleware/locale.middleware';
 import { allowedOrigins, env } from './config/env';
 import authRoutes from './routes/auth.routes';
 import aiTravelAdvisorRoutes from './routes/ai-travel-advisor.routes';
@@ -56,6 +57,7 @@ import tourInclusionsRoutes from './routes/tour-inclusions.routes';
 import tourExclusionsRoutes from './routes/tour-exclusions.routes';
 import tourImagesRoutes from './routes/tour-images.routes';
 import toursRoutes from './routes/tours.routes';
+import translationsRoutes from './routes/translations.routes';
 import itineraryImportRoutes from './routes/itinerary-import.routes';
 import csvImportRoutes from './routes/csv-import.routes';
 import uploadRoutes from './routes/upload.routes';
@@ -113,6 +115,9 @@ app.use(express.urlencoded({ extended: true }));
 // actually avoids it. Authenticated requests bypass entirely — see the module.
 app.use(publicCacheHeaders);
 app.use(publicCache);
+// ?locale=sw on a read swaps in the saved translation. After the cache, so a
+// translated response is cached under its own URL and a hit skips the lookup.
+app.use(localizeResponses);
 
 app.get('/api/health', (_req, res) => {
   return sendSuccess(res, 'API is healthy.', {
@@ -177,6 +182,7 @@ app.use('/api/roles', rolesRoutes);
 app.use('/api/permissions', permissionsRoutes);
 app.use('/api/audit-logs', auditLogsRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/translations', translationsRoutes);
 
 app.use(notFoundMiddleware);
 app.use(errorMiddleware);

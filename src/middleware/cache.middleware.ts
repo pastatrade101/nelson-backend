@@ -32,9 +32,15 @@ import type { NextFunction, Request, Response } from 'express';
  *      per-table invalidation, and the admin sees their own edit immediately.
  */
 
-type Entry = { body: unknown; expires: number };
+type Entry = { body: unknown; expires: number; language?: string };
 
 const store = new Map<string, Entry>();
+
+/**
+ * Bumped by every flush. A read that started before a flush may have built its
+ * body from the old data; it is not stored if a flush happened meanwhile.
+ */
+let generation = 0;
 
 /** Bounded so a crawler hitting endless query strings cannot grow it forever. */
 const MAX_ENTRIES = 500;
@@ -89,7 +95,9 @@ const CACHEABLE = [
   '/api/itineraries',
   '/api/departures',
   '/api/branding',
-  '/api/public'
+  '/api/public',
+  // Only the language picker's list; the rest of /api/translations is admin.
+  '/api/translations/languages'
 ];
 
 /**
@@ -135,6 +143,7 @@ const isCacheable = (req: Request): boolean =>
 /** Drops everything. Called after any write so an admin sees their own edit at once. */
 export const flushPublicCache = (): void => {
   if (store.size) cacheStats.flushes += 1;
+  generation += 1;
   store.clear();
 };
 
@@ -163,6 +172,7 @@ export const publicCache = (req: Request, res: Response, next: NextFunction): vo
   if (hit && hit.expires > Date.now()) {
     cacheStats.hits += 1;
     res.setHeader('X-Cache', 'HIT');
+    if (hit.language) res.setHeader('Content-Language', hit.language);
     res.json(hit.body);
     return;
   }
@@ -171,16 +181,20 @@ export const publicCache = (req: Request, res: Response, next: NextFunction): vo
   cacheStats.misses += 1;
   res.setHeader('X-Cache', 'MISS');
 
-  // Capture the controller's payload on its way out.
+  // Capture the controller's payload on its way out, unless something asked for
+  // it not to be kept (a translated read that fell back to English) or the
+  // cache was flushed while it was being built.
+  const started = generation;
   const originalJson = res.json.bind(res);
   res.json = ((body: unknown) => {
-    if (res.statusCode === 200) {
+    if (res.statusCode === 200 && !res.locals.noStore && generation === started) {
       if (store.size >= MAX_ENTRIES) {
         // Oldest first: Map preserves insertion order, so this is a cheap FIFO.
         const oldest = store.keys().next().value;
         if (oldest !== undefined) store.delete(oldest);
       }
-      store.set(key, { body, expires: Date.now() + TTL_MS });
+      const language = res.getHeader('Content-Language');
+      store.set(key, { body, expires: Date.now() + TTL_MS, language: typeof language === 'string' ? language : undefined });
       cacheStats.stored += 1;
     }
     return originalJson(body);

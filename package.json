@@ -28,6 +28,7 @@
     "email:test:prod": "node dist/scripts/email-test.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "@aws-sdk/client-s3": "^3.1106.0",
     "@google-analytics/data": "^6.1.0",
     "@supabase/supabase-js": "^2.45.4",

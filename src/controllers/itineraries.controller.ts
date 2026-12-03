@@ -4,7 +4,7 @@ import { AppError, sendSuccess } from '../utils/api-response';
 import { asyncHandler } from '../utils/async-handler';
 import { cleanSearch, getPagination, getQueryString, paginationMeta } from '../utils/query';
 
-const select = '*, tours(id,title,slug,duration_days,duration_nights,status,destinations(name,slug,country))';
+const select = '*, tours(id,title,slug,duration_days,duration_nights,status,destinations(id,name,slug,country))';
 
 // The catalogue activities linked to each day, so the admin editor can show
 // which are ticked. Requires the 2026-09-26 migration; see the fallback below.

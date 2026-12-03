@@ -3,7 +3,7 @@ import { FAQ_ENTITY_TYPES, type FaqEntityType } from '../schemas/faqs.schema';
 import { asyncHandler } from '../utils/async-handler';
 import { createRecord, getRecordById, listRecords, softDeleteRecord, updateRecord } from '../utils/supabase-helpers';
 
-const select = '*, destinations(name,slug)';
+const select = '*, destinations(id,name,slug)';
 
 // The column that holds a human name, per attachable collection. Only tours
 // calls it `title`; everything else is `name`.

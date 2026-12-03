@@ -6,7 +6,7 @@ import { getPagination, getQueryString, paginationMeta } from '../utils/query';
 import { GRID_BANDS, type PriceGridInput } from '../schemas/pricing-options.schema';
 import { TIER_LABELS, TIER_ORDER } from '../utils/tiers';
 
-const select = '*, tours(id,title,slug,duration_days,duration_nights,price_from,currency,status,destinations(name,slug,country))';
+const select = '*, tours(id,title,slug,duration_days,duration_nights,price_from,currency,status,destinations(id,name,slug,country))';
 
 const normalizePayload = (payload: Record<string, unknown>) => {
   const normalized = { ...payload };

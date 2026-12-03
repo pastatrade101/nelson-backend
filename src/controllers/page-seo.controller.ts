@@ -58,7 +58,7 @@ export const resolvePageSeo = asyncHandler(async (req, res) => {
   const path = normalizePath(requestedPath);
   const { data, error } = await supabase
     .from(table)
-    .select('path,title,meta_description,og_title,og_description,og_image_url,canonical_url,robots,structured_data')
+    .select('id,path,title,meta_description,og_title,og_description,og_image_url,canonical_url,robots,structured_data')
     .eq('is_active', true)
     .eq('path', path)
     .maybeSingle();
