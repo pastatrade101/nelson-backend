@@ -9,6 +9,7 @@ import {
   leavesToTranslate,
   localeOf,
   mergeMachine,
+  movedTranslations,
   sourceLeaves,
   splitLongHtml
 } from '../src/utils/translations.ts';
@@ -371,4 +372,27 @@ test('a request never carries more values than the reply schema can hold', async
   assert.ok(REQUEST_UNITS <= 50);
   assert.ok(requests.every((request) => request.units.length <= REQUEST_UNITS));
   assert.equal(requests.reduce((sum, request) => sum + request.units.length, 0), 130);
+});
+
+test('a translation follows its English when sections are reordered', () => {
+  const intro = 'The herds reach the Mara in July.';
+  const answer = 'Book six months ahead.';
+  const leaves = { 'sections.0.intro': intro, 'sections.1.intro': 'A new section.', 'sections.1.items.0.answer': answer, title: intro };
+  const stored = {
+    'sections.3.intro': [leafHash(intro), 'Makundi hufika Mara mwezi Julai.'],
+    'sections.2.items.4.answer': [leafHash(answer), 'Weka nafasi miezi sita kabla.', 1],
+    'sections.0.intro': [leafHash('Old text.'), 'Maandishi ya zamani.']
+  };
+  assert.deepEqual(movedTranslations(leaves, stored), {
+    'sections.0.intro': [leafHash(intro), 'Makundi hufika Mara mwezi Julai.'],
+    // A person's wording moves with its text, still marked as theirs.
+    'sections.1.items.0.answer': [leafHash(answer), 'Weka nafasi miezi sita kabla.', 1]
+  });
+  // Only the same kind of field: a title is never filled from an intro.
+  assert.equal(movedTranslations({ title: intro }, stored).title, undefined);
+  // A person's wording at the place itself stays, even when outdated.
+  const byPerson = { 'sections.0.intro': [leafHash('Old text.'), 'Mtu aliandika.', 1], 'sections.3.intro': stored['sections.3.intro'] };
+  assert.deepEqual(movedTranslations({ 'sections.0.intro': intro }, byPerson), {});
+  // Current values are left alone.
+  assert.deepEqual(movedTranslations({ 'sections.3.intro': intro }, stored), {});
 });

@@ -11,12 +11,15 @@ import {
   coverageOf,
   leafHash,
   leafState,
+  isStoredLeaf,
   leavesToTranslate,
   mergeMachine,
+  movedTranslations,
   sourceLeaves,
   splitLongHtml,
   type Coverage,
-  type Leaves
+  type Leaves,
+  type StoredFields
 } from '../utils/translations';
 
 /**
@@ -491,7 +494,11 @@ export const planWork = async (
     for (const entityType of types) {
       const stored = await storedFor(entityType, language);
       for (const record of records.get(entityType) ?? []) {
-        let todo = leavesToTranslate(sourceLeaves(entityType, record), stored.get(String(record.id)), mode);
+        const leaves = sourceLeaves(entityType, record);
+        const held = stored.get(String(record.id));
+        let todo = leavesToTranslate(leaves, held, mode);
+        // English that only moved keeps its translation (submitRun saves it first): not sent, not counted.
+        if (mode !== 'all') for (const path of Object.keys(movedTranslations(leaves, held))) delete todo[path];
         if (options.names) todo = Object.fromEntries(Object.entries(todo).filter(([path]) => NAME_FIELDS[entityType].includes(path)));
         if (only) todo = Object.fromEntries(Object.entries(todo).filter(([path]) => only.has(`${entityType}:${String(record.id)}:${path}`.toLowerCase())));
         units.push(...unitsFor(entityType, record, todo));
@@ -697,6 +704,41 @@ const toUnit = ({ t, e, p, h, k, n, f }: Unit): Unit => (f?.length ? { t, e, p, 
 
 const now = () => new Date().toISOString();
 
+/**
+ * Saves the translations of English that only moved (sections reordered) at
+ * their new places, for free, before a run plans what is left. Returns how
+ * many values were reused.
+ */
+export const reuseMoved = async (entityTypes: string[], languages: string[]): Promise<number> => {
+  let reused = 0;
+  for (const entityType of [...new Set(entityTypes)].filter((type) => Object.hasOwn(TRANSLATABLE, type))) {
+    const records = await liveRecords(entityType);
+    for (const language of [...new Set(languages)]) {
+      const stored = await storedFor(entityType, language);
+      for (const record of records) {
+        const held = stored.get(String(record.id));
+        if (!held) continue;
+        const leaves = sourceLeaves(entityType, record);
+        const moved = movedTranslations(leaves, held);
+        if (!Object.keys(moved).length) continue;
+        const fields: StoredFields = {};
+        for (const path of Object.keys(leaves)) {
+          const value = moved[path] ?? held[path];
+          if (isStoredLeaf(value)) fields[path] = value;
+        }
+        const { error } = await supabase.from('content_translations').upsert(
+          { entity_type: entityType, entity_id: String(record.id), language_code: language, fields, status: 'published', updated_at: now() },
+          { onConflict: 'entity_type,entity_id,language_code' }
+        );
+        if (error) throw new AppError(`Could not save a moved translation: ${error.message}`, 500);
+        reused += Object.keys(moved).length;
+      }
+    }
+  }
+  if (reused) flushPublicCache();
+  return reused;
+};
+
 export const submitRun = async (
   entityTypes: string[],
   languages: string[],
@@ -704,7 +746,7 @@ export const submitRun = async (
   userId: string | null,
   modelOverride?: string,
   options: RunOptions = {}
-): Promise<{ run_id: string; estimate: Estimate }> => {
+): Promise<{ run_id: string; estimate: Estimate; reused: number }> => {
   // One run may use another model (e.g. Swahili on Opus); the price table decides if it can be sent.
   const model = modelOverride?.trim() || translationModel();
   assertKnownModel(model);
@@ -714,8 +756,9 @@ export const submitRun = async (
   if ((await openBatchRuns()).length) {
     throw new AppError('Another translation run is still in progress. Wait for it to finish before starting the next one.', 409);
   }
+  const reused = mode === 'all' ? 0 : await reuseMoved(types, targets);
   const requests = await planWork(types, targets, mode, options);
-  if (!requests.length) throw new AppError('Everything selected is already translated.', 409);
+  if (!requests.length) throw new AppError(reused ? `Reused ${reused} translation(s) of moved text; nothing else needed translating.` : 'Everything selected is already translated.', 409);
   const estimate = estimateWork(model, requests, true);
   await assertAffordable(estimate.cost_usd);
 
@@ -782,7 +825,7 @@ export const submitRun = async (
     }
     await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
   }
-  return { run_id: runId, estimate };
+  return { run_id: runId, estimate, reused };
 };
 
 const runRequests = async (runId: string): Promise<Map<string, { language: string; units: Unit[] }>> => {

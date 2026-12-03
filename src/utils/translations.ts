@@ -260,6 +260,35 @@ export const leavesToTranslate = (
   return out;
 };
 
+/** A path's kind: the same field wherever it sits in a list ("sections.7.intro" is "sections.intro"). */
+export const pathKind = (path: string): string => path.replace(/\.\d+(?=\.|$)/g, '');
+
+/**
+ * Translations of English that only moved (sections reordered, a list item
+ * shifted): for each value not current at its own path, the stored
+ * translation of exactly that English at another path of the same kind in
+ * the same record, reused as it is, so nothing is sent for it. A person's
+ * wording at the path itself is left alone, as `leavesToTranslate` does.
+ */
+export const movedTranslations = (leaves: Leaves, fields: unknown): StoredFields => {
+  const stored = (fields && typeof fields === 'object' ? fields : {}) as Record<string, unknown>;
+  const byText = new Map<string, StoredLeaf>();
+  for (const [path, held] of Object.entries(stored)) {
+    if (!isStoredLeaf(held) || !held[1].trim()) continue;
+    const key = `${pathKind(path)}|${held[0]}`;
+    const known = byText.get(key);
+    if (!known || (held[2] === 1 && known[2] !== 1)) byText.set(key, held);
+  }
+  const out: StoredFields = {};
+  for (const [path, english] of Object.entries(leaves)) {
+    const held = stored[path];
+    if (leafState(english, held) === 'current' || (isStoredLeaf(held) && held[2] === 1)) continue;
+    const found = byText.get(`${pathKind(path)}|${leafHash(english)}`);
+    if (found) out[path] = [...found] as StoredLeaf;
+  }
+  return out;
+};
+
 /** Stored fields with new machine translations merged in; leaves no longer on the record are dropped. */
 export const mergeMachine = (
   leaves: Leaves,

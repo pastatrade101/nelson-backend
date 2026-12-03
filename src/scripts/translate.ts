@@ -100,6 +100,7 @@ const main = async () => {
     if (!args.includes('--yes')) throw new Error('Add --yes to send this batch (it costs money).');
     if (!translationKeyConfigured()) throw new Error('TRANSLATION_ANTHROPIC_API_KEY is not set in this container.');
     const result = await submitRun(types, languages, mode, null, model, { names, only });
+    if (result.reused) console.log(`Reused ${result.reused} translation(s) of text that only moved (free).`);
     console.log(`Sent. Run ${result.run_id}. The API saves it when it ends (most batches finish within the hour).`);
     return;
   }
