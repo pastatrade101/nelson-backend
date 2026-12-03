@@ -3,7 +3,7 @@
  * the API container, with the same budget guard and records as the CMS:
  *
  *   node dist/scripts/translate.js estimate [--languages sw,de] [--types faqs,tours] [--mode missing|outdated|all]
- *   node dist/scripts/translate.js submit   [same options] --yes
+ *   node dist/scripts/translate.js submit   [same options] [--model claude-opus-5-5] --yes
  *   node dist/scripts/translate.js status
  *   node dist/scripts/translate.js cancel <run-id>
  *
@@ -64,7 +64,7 @@ const printSpend = async () => {
 const main = async () => {
   if (command === 'estimate' || command === 'submit') {
     const { languages, types, mode } = await selection();
-    const model = translationModel();
+    const model = option('model') ?? translationModel();
     const requests = await planWork(types, languages, mode);
     const estimate = estimateWork(model, requests, true);
     console.log(`Model ${model} · ${languages.join(', ')} · ${types.length} type(s) · mode ${mode}`);
@@ -78,7 +78,7 @@ const main = async () => {
     if (command === 'estimate') return;
     if (!args.includes('--yes')) throw new Error('Add --yes to send this batch (it costs money).');
     if (!translationKeyConfigured()) throw new Error('TRANSLATION_ANTHROPIC_API_KEY is not set in this container.');
-    const result = await submitRun(types, languages, mode, null);
+    const result = await submitRun(types, languages, mode, null, model);
     console.log(`Sent. Run ${result.run_id}. The API saves it when it ends (most batches finish within the hour).`);
     return;
   }
@@ -112,7 +112,7 @@ const main = async () => {
     return;
   }
 
-  console.log('Usage: translate.js estimate|submit|status|cancel <run-id> [--languages sw,de] [--types faqs] [--mode missing] [--yes]');
+  console.log('Usage: translate.js estimate|submit|status|cancel <run-id> [--languages sw,de] [--types faqs] [--mode missing] [--model claude-opus-5-5] [--yes]');
 };
 
 main()

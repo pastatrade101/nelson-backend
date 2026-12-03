@@ -51,6 +51,14 @@ const languages = async (): Promise<Known> => {
   return known;
 };
 
+/**
+ * Local review only: TRANSLATION_PREVIEW_ALL_LANGUAGES=1 serves every language
+ * as if switched on, so a developer can see a language on their own machine
+ * before anyone switches it on. Never set it on the live server.
+ */
+export const previewAllLanguages = (): boolean => process.env.TRANSLATION_PREVIEW_ALL_LANGUAGES === '1';
+if (previewAllLanguages()) console.warn('[locale] TRANSLATION_PREVIEW_ALL_LANGUAGES=1: every language is served. Local review only.');
+
 /** A real, unexpired CMS sign-in: only that may preview a language that is still off. */
 const isEditor = (req: Request): boolean => {
   const header = req.headers.authorization;
@@ -134,7 +142,7 @@ export const localizeResponses = (req: Request, res: Response, next: NextFunctio
     void (async () => {
       try {
         const { all, enabled, fallback } = await languages();
-        const allowed = enabled.has(language) || (all.has(language) && isEditor(req));
+        const allowed = enabled.has(language) || (all.has(language) && (previewAllLanguages() || isEditor(req)));
         if (language === fallback || !allowed) return send(body);
         // A copy: some controllers hand out objects they keep in memory, and
         // those must stay English.

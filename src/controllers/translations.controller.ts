@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { supabase } from '../config/supabase';
 import { rolePermissions, type PermissionKey } from '../config/permissions';
 import { flushPublicCache } from '../middleware/cache.middleware';
-import { forgetLanguages } from '../middleware/locale.middleware';
+import { forgetLanguages, previewAllLanguages } from '../middleware/locale.middleware';
 import {
   SAFETY,
   cancelRun,
@@ -93,6 +93,10 @@ const assertType = (req: Request, entityType: string, action: 'view' | 'update')
 
 /** The languages a visitor can pick. A failure is a 500 (never cached), not an empty list. */
 export const listPublicLanguages = asyncHandler(async (_req, res) => {
+  if (previewAllLanguages()) {
+    const languages = (await readLanguages(false)).map((language) => ({ ...language, enabled: true }));
+    return sendSuccess(res, 'Languages (local preview: all shown).', languages);
+  }
   const languages = await readLanguages(true);
   return sendSuccess(res, 'Languages.', languages);
 });
