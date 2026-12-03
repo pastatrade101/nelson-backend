@@ -212,3 +212,11 @@ test('the destination tree gets its flattened trust line translated', () => {
   applyTranslation(full, { 'page.trust_line': [leafHash('Licensed by TALA'), 'Imesajiliwa na TALA'] });
   assert.equal(full.page.trust_line, 'Imesajiliwa na TALA');
 });
+
+test('French machine translations get no-break spaces before ; ! ? : % and inside « », outside tags only', async () => {
+  const { polishTypography } = await import('../src/utils/translations.ts');
+  assert.equal(polishTypography('fr', 'Pourquoi ? Voici : 20 % « oui »'), 'Pourquoi ? Voici : 20 % « oui »');
+  assert.equal(polishTypography('fr', '<a href="https://x.fr/a?b=1" title="t">Départ à 10:30</a> !'), '<a href="https://x.fr/a?b=1" title="t">Départ à 10:30</a> !');
+  assert.equal(polishTypography('fr', 'Tom &amp; Jerry ?'), 'Tom &amp; Jerry ?');
+  assert.equal(polishTypography('de', 'Warum ? Hier : 20 %'), 'Warum ? Hier : 20 %');
+});

@@ -378,6 +378,27 @@ const tagName = (tag: string): string => (/^<\/?([a-z][a-z0-9-]*)/i.exec(tag)?.[
  */
 const angles = (text: string): number => (text.match(/[<>]/g) ?? []).length;
 
+/**
+ * French puts a no-break space before ; ! ? : % and inside « » (narrow before
+ * ; ! ?). Models write an ordinary space or none at all, so machine
+ * translations are fixed here, in the text between tags only. Times (10:30),
+ * URLs and HTML entities have no space before the mark and are left alone.
+ */
+export const polishTypography = (language: string, value: string): string => {
+  if (language !== 'fr' || !value) return value;
+  return value
+    .split(new RegExp(`(${TAG.source})`, 'gi'))
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part
+            .replace(/[ \u00a0\u202f]+([;!?])/g, '\u202f$1')
+            .replace(/[ \u00a0\u202f]+([:%»])/g, '\u00a0$1')
+            .replace(/«[ \u00a0\u202f]*/g, '«\u00a0')
+    )
+    .join('');
+};
+
 export const conformTranslation = (english: string, translated: string): string | null => {
   const sourceTags = english.match(TAG) ?? [];
   const englishText = english.replace(TAG, '');
