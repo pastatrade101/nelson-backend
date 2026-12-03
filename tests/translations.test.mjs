@@ -266,3 +266,12 @@ test('identical English in different kinds of field is translated separately', a
   assert.equal(out[0].f.length, 1);
   assert.equal(out[2].f.length, 1);
 });
+
+test('a request never carries more values than the reply schema can hold', async () => {
+  const { pack, REQUEST_UNITS } = await import('../src/services/translation.service.ts');
+  const units = Array.from({ length: 130 }, (_, i) => ({ t: 'activities', e: String(i), p: 'name', h: 'abcdef012345', k: 0, n: 1, text: `Name ${i}`, label: 'x' }));
+  const requests = pack('de', units);
+  assert.ok(REQUEST_UNITS <= 50);
+  assert.ok(requests.every((request) => request.units.length <= REQUEST_UNITS));
+  assert.equal(requests.reduce((sum, request) => sum + request.units.length, 0), 130);
+});

@@ -227,7 +227,10 @@ type WorkUnit = Unit & { text: string; label: string };
 export type WorkRequest = { language: string; units: WorkUnit[]; chars: number; glossary?: [string, string][] };
 
 const REQUEST_CHARS = 6000;
-const REQUEST_UNITS = 80;
+// Each value is a required key in the reply's JSON schema, and the API
+// refuses a schema whose grammar grows too large: 80 keys failed
+// ("compiled grammar is too large", 2026-12-03), 53 worked. 40 leaves room.
+export const REQUEST_UNITS = 40;
 
 export const buildParams = (model: string, request: WorkRequest): Anthropic.MessageCreateParamsNonStreaming => {
   const payload: Record<string, string> = {};
