@@ -365,7 +365,8 @@ const splitWith = (text: string, budget: number, level: number): string[] => {
  */
 export const splitLongHtml = (html: string, budget = 5000): string[] => splitWith(html, budget, 0);
 
-const TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi;
+// Quoted attribute values may contain '>' (alt="more > less"); they stay inside the tag.
+const TAG = /<\/?[a-z][a-z0-9-]*(?:\s(?:"[^"]*"|'[^']*'|[^<>"'])*)?\/?>/gi;
 const tagName = (tag: string): string => (/^<\/?([a-z][a-z0-9-]*)/i.exec(tag)?.[1] ?? '').toLowerCase() + (tag.startsWith('</') ? '/' : '');
 
 /**
@@ -393,8 +394,14 @@ export const polishTypography = (language: string, value: string): string => {
         ? part
         : part
             .replace(/[ \u00a0\u202f]+([;!?])/g, '\u202f$1')
-            .replace(/[ \u00a0\u202f]+([:%»])/g, '\u00a0$1')
+            .replace(/[ \u00a0\u202f]+([:%])/g, '\u00a0$1')
             .replace(/«[ \u00a0\u202f]*/g, '«\u00a0')
+            .replace(/[ \u00a0\u202f]*»/g, '\u00a0»')
+            // 3 100 USD: thousands never wrap away from their number. A run
+            // that starts with + or 0, or follows another digit group, is a
+            // phone number and is left alone.
+            .replace(/(?<![\d+][ \u00a0]|[\d+])[1-9]\d{0,2}(?:[ \u00a0]\d{3})+(?![ \u00a0]?\d)/g, (run) => run.replace(/[ \u00a0]/g, '\u202f'))
+            .replace(/(\d) (?=(?:USD|US\$|EUR|€|km²|km|m|h|min|mi|ha|°C)(?![\p{L}\d]))/gu, '$1\u00a0')
     )
     .join('');
 };

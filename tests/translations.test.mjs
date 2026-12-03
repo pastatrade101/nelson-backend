@@ -220,3 +220,49 @@ test('French machine translations get no-break spaces before ; ! ? : % and insid
   assert.equal(polishTypography('fr', 'Tom &amp; Jerry ?'), 'Tom &amp; Jerry ?');
   assert.equal(polishTypography('de', 'Warum ? Hier : 20 %'), 'Warum ? Hier : 20 %');
 });
+
+test('French numbers keep thousands and units together without joining separate numbers', async () => {
+  const { polishTypography } = await import('../src/utils/translations.ts');
+  assert.equal(polishTypography('fr', 'environ 3 100 USD et 1 000 000 de gnous, à 1 500 m'), 'environ 3 100 USD et 1 000 000 de gnous, à 1 500 m');
+  assert.equal(polishTypography('fr', 'en 2026 100 lions'), 'en 2026 100 lions');
+  assert.equal(polishTypography('fr', 'pendant 5 mois'), 'pendant 5 mois');
+});
+
+test('identical English is sent once and saved to every place it appears', async () => {
+  const { dedupeUnits } = await import('../src/services/translation.service.ts');
+  const unit = (e, text) => ({ t: 'faqs', e, p: 'question', h: 'abcdef012345', k: 0, n: 1, text, label: 'q' });
+  const out = dedupeUnits([unit('1', 'How many nights?'), unit('2', 'Other'), unit('3', 'How many nights?')]);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0].f, [{ t: 'faqs', e: '3', p: 'question', h: 'abcdef012345', k: 0, n: 1 }]);
+  assert.equal(out[1].f, undefined);
+});
+
+test('a request gets only the translated names that occur in it, longest first', async () => {
+  const { glossaryFor } = await import('../src/services/translation.service.ts');
+  const request = { language: 'de', chars: 0, units: [{ text: 'Our 7-Day Serengeti Safari visits Tanzania.' }] };
+  const entries = [['Tanzania', 'Tansania'], ['7-Day Serengeti Safari', '7-tägige Serengeti-Safari'], ['Zanzibar', 'Sansibar']];
+  assert.deepEqual(glossaryFor(request, entries), [['7-Day Serengeti Safari', '7-tägige Serengeti-Safari'], ['Tanzania', 'Tansania']]);
+});
+
+test('French spacing leaves phone numbers alone and spaces both guillemets', async () => {
+  const { polishTypography } = await import('../src/utils/translations.ts');
+  assert.equal(polishTypography('fr', 'Appelez le +255 784 123 456 ou le 0754 123 456'), 'Appelez le +255 784 123 456 ou le 0754 123 456');
+  assert.equal(polishTypography('fr', '«oui»'), '«\u00a0oui\u00a0»');
+  assert.equal(polishTypography('fr', '<img alt="plus > 100 m : ok" src="x"> 2 850 km'), '<img alt="plus > 100 m : ok" src="x"> 2\u202f850\u00a0km');
+});
+
+test('names occurring inside a longer proper name are not given to the translator', async () => {
+  const { glossaryFor } = await import('../src/services/translation.service.ts');
+  const request = { language: 'it', chars: 0, units: [{ text: 'Fly into <b>Kilimanjaro</b> International Airport, stay at Legendary Zanzibar Beach Resort, then see Zanzibar. Honeymooners love Lake Manyara.' }] };
+  const entries = [['Kilimanjaro', 'Kilimangiaro'], ['Zanzibar', 'Zanzibar*'], ['Honeymoon', 'Luna di miele'], ['Lake Manyara', 'lago Manyara']];
+  assert.deepEqual(glossaryFor(request, entries), [['Lake Manyara', 'lago Manyara'], ['Zanzibar', 'Zanzibar*']]);
+});
+
+test('identical English in different kinds of field is translated separately', async () => {
+  const { dedupeUnits } = await import('../src/services/translation.service.ts');
+  const unit = (t, p, e) => ({ t, e, p, h: 'abcdef012345', k: 0, n: 1, text: 'Family Suite', label: 'x' });
+  const out = dedupeUnits([unit('lodge_rooms', 'name', '1'), unit('lodge_highlights', 'title', '2'), unit('lodge_rooms', 'name', '3'), unit('destinations', 'page.sections.0.title', '4'), unit('destinations', 'page.sections.3.title', '5')]);
+  assert.equal(out.length, 3);
+  assert.equal(out[0].f.length, 1);
+  assert.equal(out[2].f.length, 1);
+});
