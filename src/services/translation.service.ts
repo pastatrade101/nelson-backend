@@ -349,7 +349,7 @@ const storedFor = async (entityType: string, language: string): Promise<Map<stri
 };
 
 const recordName = (record: Record<string, unknown>): string =>
-  String(record.title ?? record.name ?? record.question ?? record.hero_title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  String(record.title ?? record.name ?? record.question ?? record.hero_title ?? record.client_name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
 
 const singular = (entityType: string): string => (ENTITY_LABELS[entityType] ?? entityType).replace(/ies$/, 'y').replace(/s$/, '');
 
@@ -471,13 +471,18 @@ const nameGlossary = async (language: string): Promise<[string, string][]> => {
  * types are planned (run that first, so the rest can use them). Otherwise each
  * request carries the already translated names that occur in it.
  */
+export type RunOptions = { names?: boolean; only?: string[] };
+
 export const planWork = async (
   entityTypes: string[],
   languages: string[],
   mode: Mode,
-  options: { names?: boolean } = {}
+  options: RunOptions = {}
 ): Promise<WorkRequest[]> => {
   const types = [...new Set(entityTypes)].filter((entityType) => Object.hasOwn(TRANSLATABLE, entityType) && (!options.names || NAME_FIELDS[entityType]));
+  // `only`: these values and nothing else ("type:id:path"), e.g. to redo a few paragraphs.
+  // An empty list matches nothing: a mistyped filter must never widen a run to everything.
+  const only = options.only ? new Set(options.only.map((entry) => entry.trim().toLowerCase())) : null;
   const records = new Map<string, Record<string, unknown>[]>();
   for (const entityType of types) records.set(entityType, await liveRecords(entityType));
   const requests: WorkRequest[] = [];
@@ -488,6 +493,7 @@ export const planWork = async (
       for (const record of records.get(entityType) ?? []) {
         let todo = leavesToTranslate(sourceLeaves(entityType, record), stored.get(String(record.id)), mode);
         if (options.names) todo = Object.fromEntries(Object.entries(todo).filter(([path]) => NAME_FIELDS[entityType].includes(path)));
+        if (only) todo = Object.fromEntries(Object.entries(todo).filter(([path]) => only.has(`${entityType}:${String(record.id)}:${path}`.toLowerCase())));
         units.push(...unitsFor(entityType, record, todo));
       }
     }
@@ -697,7 +703,7 @@ export const submitRun = async (
   mode: Mode,
   userId: string | null,
   modelOverride?: string,
-  options: { names?: boolean } = {}
+  options: RunOptions = {}
 ): Promise<{ run_id: string; estimate: Estimate }> => {
   // One run may use another model (e.g. Swahili on Opus); the price table decides if it can be sent.
   const model = modelOverride?.trim() || translationModel();

@@ -58,7 +58,10 @@ export const TRANSLATABLE: Record<string, readonly string[]> = {
   // market_pages are left out: each is written for one market in its own language.
   trip_points: ['name', 'description', 'transfer_info', 'meta_title', 'meta_description'],
   page_seo: ['title', 'meta_description', 'og_title', 'og_description'],
-  gallery_images: ['title', 'alt_text', 'caption']
+  gallery_images: ['title', 'alt_text', 'caption'],
+  // A guest's own words; the site says when it shows them translated. The
+  // name stays as written; client_country holds "Honeymoon couple" or a country.
+  testimonials: ['message', 'client_country']
 };
 
 /** How each type reads in the CMS, in the order it is listed there. */
@@ -82,7 +85,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   comparisons: 'Comparisons',
   trip_points: 'Arrival points',
   page_seo: 'Page titles',
-  gallery_images: 'Gallery'
+  gallery_images: 'Gallery',
+  testimonials: 'Guest reviews'
 };
 
 /** Rows of a child table belong to a parent; only children of live parents are translated. */
@@ -378,6 +382,8 @@ const tagName = (tag: string): string => (/^<\/?([a-z][a-z0-9-]*)/i.exec(tag)?.[
  * when the structure does not match, and the leaf is not saved.
  */
 const angles = (text: string): number => (text.match(/[<>]/g) ?? []).length;
+/** A `<` a browser would read as the start of a tag, comment or declaration ("< 12" is fine). */
+const startsMarkup = (text: string): boolean => /<[a-z!/?]/i.test(text);
 
 /**
  * French puts a no-break space before ; ! ? : % and inside « » (narrow before
@@ -406,20 +412,179 @@ export const polishTypography = (language: string, value: string): string => {
     .join('');
 };
 
+// Tags inside a sentence. Another language's word order may move them within
+// their paragraph, list item or cell ("the <a>Ngorongoro Crater</a><strong> rim</strong>"
+// is "<strong>le rebord du </strong><a>cratère du Ngorongoro</a>" in French). Every
+// other tag is structure and must come back exactly, in order.
+const INLINE = new Set(['a', 'abbr', 'b', 'code', 'em', 'i', 'mark', 's', 'small', 'span', 'strong', 'sub', 'sup', 'u']);
+// Elements with no closing tag (the editor's tables write <col style="…"> in a <colgroup>).
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+const bareName = (tag: string): string => tagName(tag).replace(/\/$/, '');
+const isClosing = (tag: string): boolean => tag.startsWith('</');
+const sameTag = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').toLowerCase() === b.replace(/\s+/g, ' ').toLowerCase();
+/** A link's address, however it is quoted, with &amp; read as &. */
+const hrefOf = (tag: string): string | null => {
+  const match = /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(tag);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '').trim().replace(/&amp;/gi, '&') : null;
+};
+
+/**
+ * The reply with its tags (in its own order) swapped for `tags`. The result
+ * must read back as exactly those tags: text the reply wrote between its tags
+ * (a stray `<img … t='` that only becomes a tag once quotes pair up
+ * differently) can never turn into markup of its own.
+ */
+const rebuild = (reply: string, tags: string[]): string | null => {
+  let index = 0;
+  const out = reply
+    .split(new RegExp(`(${TAG.source})`, 'gi'))
+    .map((part, i) => (i % 2 === 1 ? tags[index++] : part))
+    .join('');
+  const again = out.match(TAG) ?? [];
+  return index === tags.length && again.length === tags.length && again.every((tag, i) => tag === tags[i]) ? out : null;
+};
+
+/** True when every tag is closed in the order it was opened. */
+const wellNested = (tags: string[]): boolean => {
+  const open: string[] = [];
+  for (const tag of tags) {
+    const name = bareName(tag);
+    if (VOID.has(name) || tag.endsWith('/>')) continue;
+    if (!isClosing(tag)) open.push(name);
+    else if (open.pop() !== name) return false;
+  }
+  return open.length === 0;
+};
+
+/**
+ * The translation's tags replaced, one for one in order, by the English tags.
+ * A link whose address is another English link's address has been moved, not
+ * kept in place, so position would give it the wrong one: refused.
+ */
+const restoreInOrder = (sourceTags: string[], translated: string): string | null => {
+  const targetTags = translated.match(TAG) ?? [];
+  if (targetTags.length !== sourceTags.length) return null;
+  if (targetTags.some((tag, index) => tagName(tag) !== tagName(sourceTags[index]))) return null;
+  const englishHrefs = new Set(sourceTags.map(hrefOf).filter((href): href is string => href !== null));
+  const moved = targetTags.some((tag, index) => {
+    const href = hrefOf(tag);
+    return href !== null && href !== hrefOf(sourceTags[index]) && englishHrefs.has(href);
+  });
+  return moved ? null : rebuild(translated, sourceTags);
+};
+
+/**
+ * The same, when inline tags have moved within their block. The structure
+ * (every non-inline tag) must match exactly and in order; each block must hold
+ * the same inline tags; each opening tag is matched to an English one by its
+ * exact text (a link by its address), or by name when all candidates are
+ * identical (<strong>); and the result must nest properly, like the English.
+ */
+const restoreMoved = (sourceTags: string[], translated: string): string | null => {
+  const targetTags = translated.match(TAG) ?? [];
+  if (targetTags.length !== sourceTags.length || !wellNested(sourceTags)) return null;
+  const structure = (tags: string[]) => tags.filter((tag) => !INLINE.has(bareName(tag))).map(tagName);
+  const englishHrefs = new Set(sourceTags.map(hrefOf).filter((href): href is string => href !== null));
+  const sourceStructure = structure(sourceTags);
+  const targetStructure = structure(targetTags);
+  if (sourceStructure.length !== targetStructure.length || sourceStructure.some((name, index) => name !== targetStructure[index])) return null;
+
+  // The English inline tags of each block, still to be matched.
+  const pools: string[][] = [[]];
+  for (const tag of sourceTags) {
+    if (INLINE.has(bareName(tag))) pools[pools.length - 1].push(tag);
+    else pools.push([]);
+  }
+  const chosen: string[] = [];
+  let block = 0;
+  for (const tag of targetTags) {
+    if (!INLINE.has(bareName(tag))) {
+      chosen.push(sourceTags.filter((source) => !INLINE.has(bareName(source)))[block]);
+      block += 1;
+      continue;
+    }
+    const pool = pools[block];
+    const candidates = pool.filter((source) => tagName(source) === tagName(tag));
+    if (!candidates.length) return null;
+    const exact = candidates.find((source) => sameTag(source, tag));
+    // A link the reply wrote a little differently (other quotes, an attribute
+    // left out) is still known by its address.
+    const href = hrefOf(tag);
+    const sameAddress = href === null ? undefined : candidates.find((source) => hrefOf(source) === href);
+    // A link carrying another English link's address belongs elsewhere.
+    if (!exact && !sameAddress && href !== null && englishHrefs.has(href)) return null;
+    const pick = exact ?? sameAddress ?? (candidates.every((source) => sameTag(source, candidates[0])) ? candidates[0] : null);
+    if (!pick) return null;
+    pool.splice(pool.indexOf(pick), 1);
+    chosen.push(pick);
+  }
+  if (!wellNested(chosen)) return null;
+  return rebuild(translated, chosen);
+};
+
+const WORD = /[\p{L}\p{N}]/u;
+/** Where `name` stands as whole words in the text outside any link: [part index, offset]. */
+const unlinkedAt = (html: string, name: string): Array<[number, number]> => {
+  const parts = html.split(new RegExp(`(${TAG.source})`, 'gi'));
+  const found: Array<[number, number]> = [];
+  let depth = 0;
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) {
+      if (bareName(part) === 'a') depth += isClosing(part) ? -1 : 1;
+      return;
+    }
+    if (depth !== 0) return;
+    for (let at = part.indexOf(name); at !== -1; at = part.indexOf(name, at + 1)) {
+      if (!WORD.test(part[at - 1] ?? '') && !WORD.test(part[at + name.length] ?? '')) found.push([i, at]);
+    }
+  });
+  return found;
+};
+
+/**
+ * A link the translation dropped, put back around its name: when the English
+ * links a name written as plain text ("Tarangire Elephant Springs") and that
+ * exact name appears, unlinked and as whole words, exactly once in the
+ * translation (lodge and camp names stay as written), it is wrapped in the
+ * English link again. Never when the name is ambiguous: two English links with
+ * that text, or the name also unlinked in the English. Otherwise the text is
+ * left as it is and the checks below decide.
+ */
+const relink = (english: string, translated: string): string => {
+  let result = translated;
+  const links = [...english.matchAll(/(<a\b[^>]*>)([^<]{3,})<\/a>/gi)];
+  for (const [, openTag, name] of links) {
+    if (links.some(([, otherTag, otherName]) => otherName === name && !sameTag(otherTag, openTag))) continue;
+    if (unlinkedAt(english, name).length) continue;
+    const inEnglish = (english.match(TAG) ?? []).filter((tag) => sameTag(tag, openTag)).length;
+    const inTranslation = (result.match(TAG) ?? []).filter((tag) => sameTag(tag, openTag)).length;
+    if (inEnglish - inTranslation !== 1) continue;
+    const spots = unlinkedAt(result, name);
+    if (spots.length !== 1) continue;
+    const [[part, at]] = spots;
+    const parts = result.split(new RegExp(`(${TAG.source})`, 'gi'));
+    parts[part] = `${parts[part].slice(0, at)}${openTag}${name}</a>${parts[part].slice(at + name.length)}`;
+    result = parts.join('');
+  }
+  return result;
+};
+
 export const conformTranslation = (english: string, translated: string): string | null => {
   const sourceTags = english.match(TAG) ?? [];
   const englishText = english.replace(TAG, '');
   if (!sourceTags.length) {
     const plain = translated.replace(TAG, '').trim();
     // Anything tag-like left over (`<img/src=x onerror=…>`) is refused, not trusted.
-    return plain && angles(plain) <= angles(englishText) ? plain : null;
+    return plain && !startsMarkup(plain) && angles(plain) <= angles(englishText) ? plain : null;
   }
-  const targetTags = translated.match(TAG) ?? [];
-  if (targetTags.length !== sourceTags.length) return null;
-  if (targetTags.some((tag, index) => tagName(tag) !== tagName(sourceTags[index]))) return null;
-  let index = 0;
-  const restored = translated.replace(TAG, () => sourceTags[index++]);
+  // Matching by each tag's own text (or a link's address) first: by position
+  // alone, two links the translation swapped would each get the other's
+  // address. Position is the fallback for tags left in their English order.
+  const restore = (reply: string) => restoreMoved(sourceTags, reply) ?? restoreInOrder(sourceTags, reply);
+  const relinked = relink(english, translated);
+  const restored = restore(translated) ?? (relinked === translated ? null : restore(relinked));
+  if (restored === null) return null;
   const text = restored.replace(TAG, '');
-  if (!text.trim() || angles(text) > angles(englishText)) return null;
+  if (!text.trim() || startsMarkup(text) || angles(text) > angles(englishText)) return null;
   return restored;
 };

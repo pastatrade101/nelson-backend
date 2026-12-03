@@ -75,7 +75,8 @@ const FAMILY: Record<string, string> = {
   comparisons: 'comparisons',
   trip_points: 'trip_points',
   page_seo: 'page_seo',
-  gallery_images: 'gallery'
+  gallery_images: 'gallery',
+  testimonials: 'testimonials'
 };
 
 const has = (req: Request, permission: string): boolean =>
@@ -198,7 +199,7 @@ export const stopRun = asyncHandler(async (req, res) => {
 // ── One record ──────────────────────────────────────────────────────────────
 
 const recordName = (record: Record<string, unknown>): string =>
-  String(record.title ?? record.name ?? record.question ?? record.hero_title ?? record.page_key ?? record.section_key ?? record.slug ?? '')
+  String(record.title ?? record.name ?? record.question ?? record.hero_title ?? record.page_key ?? record.section_key ?? record.slug ?? record.client_name ?? '')
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ')
     .trim()

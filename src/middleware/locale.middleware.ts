@@ -91,8 +91,12 @@ const walk = (value: unknown, visit: (node: Node) => void, depth = 0): void => {
   }
 };
 
-/** Applies `language` to every record in `body`, in place. Returns how many records changed. */
-export const localizeBody = async (body: unknown, language: string): Promise<number> => {
+/**
+ * Applies `language` to every record in `body`, in place. Returns how many records changed.
+ * A guest review shown in translation (its `message` replaced) is marked
+ * `translated_from: <source language>`, so the site can say so under the quote.
+ */
+export const localizeBody = async (body: unknown, language: string, source = 'en'): Promise<number> => {
   const ids = new Set<string>();
   walk(body, (node) => {
     if (typeof node.id === 'string' && UUID.test(node.id)) ids.add(node.id.toLowerCase());
@@ -126,7 +130,13 @@ export const localizeBody = async (body: unknown, language: string): Promise<num
   walk(body, (node) => {
     if (typeof node.id !== 'string') return;
     const stored = fields.get(node.id.toLowerCase());
-    if (stored && applyTranslation(node, stored).length) changed += 1;
+    if (!stored) return;
+    const message = node.message;
+    const applied = applyTranslation(node, stored);
+    if (!applied.length) return;
+    changed += 1;
+    // Only when the words shown differ from the guest's own.
+    if (applied.includes('message') && node.message !== message) node.translated_from = source;
   });
   return changed;
 };
@@ -147,7 +157,7 @@ export const localizeResponses = (req: Request, res: Response, next: NextFunctio
         // A copy: some controllers hand out objects they keep in memory, and
         // those must stay English.
         const copy = structuredClone(body);
-        await localizeBody(copy, language);
+        await localizeBody(copy, language, fallback);
         res.setHeader('Content-Language', language);
         return send(copy);
       } catch (error) {

@@ -36,6 +36,23 @@ const list = (value: string | undefined): string[] | undefined =>
 
 const money = (value: number) => `$${value.toFixed(2)}`;
 
+/**
+ * `--only type:uuid:path,...`, checked: a mistyped or empty filter stops the run
+ * instead of quietly turning into "everything".
+ */
+const onlyFilter = (types: string[]): string[] | undefined => {
+  if (args.some((arg) => arg.startsWith('--only='))) throw new Error('Write --only followed by a space, not --only=.');
+  if (!args.includes('--only')) return undefined;
+  const entries = list(option('only')) ?? [];
+  if (!entries.length) throw new Error('--only needs type:id:path entries, separated by commas.');
+  for (const entry of entries) {
+    const [type, id, path] = entry.split(':');
+    if (entry.split(':').length !== 3 || !path || !/^[0-9a-f-]{36}$/i.test(id ?? '')) throw new Error(`--only entry is not type:id:path: ${entry}`);
+    if (!types.includes(type)) throw new Error(`--only entry ${entry} is not one of the chosen --types.`);
+  }
+  return entries;
+};
+
 const targets = async (): Promise<string[]> => {
   const { data, error } = await supabase.from('languages').select('code, is_default').order('sort_order');
   if (error) throw new Error(`Could not read languages (has the SQL migration been run?): ${error.message}`);
@@ -67,7 +84,9 @@ const main = async () => {
     const { languages, types, mode } = await selection();
     const model = option('model') ?? translationModel();
     const names = args.includes('--names');
-    const requests = await planWork(types, languages, mode, { names });
+    // --only tours:<id>:full_description,faqs:<id>:answer — those values only (with --mode all to redo current ones).
+    const only = onlyFilter(types);
+    const requests = await planWork(types, languages, mode, { names, only });
     const estimate = estimateWork(model, requests, true);
     console.log(`Model ${model} · ${languages.join(', ')} · ${types.length} type(s) · mode ${mode}`);
     console.log(
@@ -80,7 +99,7 @@ const main = async () => {
     if (command === 'estimate') return;
     if (!args.includes('--yes')) throw new Error('Add --yes to send this batch (it costs money).');
     if (!translationKeyConfigured()) throw new Error('TRANSLATION_ANTHROPIC_API_KEY is not set in this container.');
-    const result = await submitRun(types, languages, mode, null, model, { names });
+    const result = await submitRun(types, languages, mode, null, model, { names, only });
     console.log(`Sent. Run ${result.run_id}. The API saves it when it ends (most batches finish within the hour).`);
     return;
   }

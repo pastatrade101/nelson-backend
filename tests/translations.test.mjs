@@ -123,6 +123,89 @@ test('translated HTML keeps the English tags exactly, or is refused', () => {
   assert.equal(conformTranslation('Plain text', '   '), null);
 });
 
+test('inline tags may move within their block when word order needs it', () => {
+  // The real French case: "Ngorongoro Crater rim" becomes "rim of the Ngorongoro crater".
+  const english = '<tr><td><p><a href="/destinations/ngorongoro"><strong>Ngorongoro Crater</strong></a><strong> rim</strong> (about 2,300 m)</p></td></tr>';
+  assert.equal(
+    conformTranslation(english, '<tr><td><p><strong>Rebord du </strong><a href="/destinations/ngorongoro"><strong>cratère du Ngorongoro</strong></a> (environ 2 300 m)</p></td></tr>'),
+    '<tr><td><p><strong>Rebord du </strong><a href="/destinations/ngorongoro"><strong>cratère du Ngorongoro</strong></a> (environ 2 300 m)</p></td></tr>'
+  );
+  // Two links swapped: each keeps its own address, taken from the English.
+  const two = '<p>Fly to <a href="/a" title="A">Arusha</a> then <a href="/b">Zanzibar</a>.</p>';
+  assert.equal(
+    conformTranslation(two, '<p>Fliegen Sie nach <a href="/b">Sansibar</a>, vorher <a href="/a" title="A">Arusha</a>.</p>'),
+    '<p>Fliegen Sie nach <a href="/b">Sansibar</a>, vorher <a href="/a" title="A">Arusha</a>.</p>'
+  );
+  // Both addresses changed by the reply: nothing says which is which, so the
+  // English order decides, and the addresses are still the English ones.
+  assert.equal(
+    conformTranslation(two, '<p>Nach <a href="/x">Sansibar</a> und <a href="/y">Arusha</a>.</p>'),
+    '<p>Nach <a href="/a" title="A">Sansibar</a> und <a href="/b">Arusha</a>.</p>'
+  );
+  // A tag moved into another paragraph: refused.
+  assert.equal(conformTranslation('<p><strong>One</strong></p><p>Two</p>', '<p>Moja</p><p><strong>Mbili</strong></p>'), null);
+  // Structure changed (a paragraph became a list item): refused.
+  assert.equal(conformTranslation('<p><em>One</em> two</p>', '<li><em>Moja</em> mbili</li>'), null);
+  // Inline tags that no longer nest: refused.
+  assert.equal(conformTranslation('<p><a href="/x"><strong>A</strong></a> b</p>', '<p><strong><a href="/x">A</strong></a> b</p>'), null);
+  // Attributes always come from the English, never from the reply.
+  assert.equal(
+    conformTranslation('<p><em>a</em> <a href="/ok">b</a></p>', '<p><a href="/ok" onclick="x()">b</a> <em>a</em></p>'),
+    '<p><a href="/ok">b</a> <em>a</em></p>'
+  );
+  // The editor's tables carry <colgroup><col …></colgroup>: <col> has no closing tag.
+  const table = '<table style="min-width: 50px"><colgroup><col style="min-width: 25px"><col style="min-width: 25px"></colgroup><tbody><tr><td colspan="1" rowspan="1"><p><a href="/destinations/ngorongoro"><strong>Ngorongoro Crater</strong></a><strong> rim</strong></p></td></tr></tbody></table>';
+  assert.equal(
+    conformTranslation(table, table.replace('<a href="/destinations/ngorongoro"><strong>Ngorongoro Crater</strong></a><strong> rim</strong>', '<strong>Rebord du </strong><a href="/destinations/ngorongoro"><strong>cratère du Ngorongoro</strong></a>')),
+    table.replace('<a href="/destinations/ngorongoro"><strong>Ngorongoro Crater</strong></a><strong> rim</strong>', '<strong>Rebord du </strong><a href="/destinations/ngorongoro"><strong>cratère du Ngorongoro</strong></a>')
+  );
+  // Swapped links written a little differently (attributes left out, other
+  // quotes) are still known by their address.
+  const picked = '<p>Start in <a class="x" href="/destinations/arusha" data-link-id="1111">Arusha</a>, then fly to <a class="x" href="/destinations/serengeti" data-link-id="2222">Serengeti</a>.</p>';
+  assert.equal(
+    conformTranslation(picked, "<p>Fliegen Sie in die <a href='/destinations/serengeti'>Serengeti</a>, nachdem Sie in <a href=\"/destinations/arusha\">Arusha</a> gestartet sind.</p>"),
+    '<p>Fliegen Sie in die <a class="x" href="/destinations/serengeti" data-link-id="2222">Serengeti</a>, nachdem Sie in <a class="x" href="/destinations/arusha" data-link-id="1111">Arusha</a> gestartet sind.</p>'
+  );
+  // By position a swapped link would take the other's address: refused instead.
+  assert.equal(
+    conformTranslation('<p><a href="/a">A</a> <br> <a href="/b">B</a></p>', '<p><a href="/b">B</a> <br> <a href="/a">A</a></p>'),
+    null
+  );
+});
+
+test('a dropped link is put back around its unchanged name', () => {
+  const english = '<p>Two nights in <a href="/d/tarangire">Tarangire</a> at <a href="/stay/tes">Tarangire Elephant Springs</a>, then <a href="/stay/lpc">Lion\'s Paw Camp</a>.</p>';
+  assert.equal(
+    conformTranslation(english, '<p>Usiku mbili <a href="/d/tarangire">Tarangire</a> mkiwa Tarangire Elephant Springs, kisha <a href="/stay/lpc">Lion\'s Paw Camp</a>.</p>'),
+    '<p>Usiku mbili <a href="/d/tarangire">Tarangire</a> mkiwa <a href="/stay/tes">Tarangire Elephant Springs</a>, kisha <a href="/stay/lpc">Lion\'s Paw Camp</a>.</p>'
+  );
+  // The name is not in the translation: still refused.
+  assert.equal(conformTranslation('<p>See <a href="/t">the tour</a>.</p>', '<p>Tazama safari.</p>'), null);
+  // A name inside another link is not linked twice.
+  assert.equal(
+    conformTranslation('<p><a href="/a">Serengeti</a> and <a href="/b">Serengeti</a> camps</p>', '<p><a href="/a">Serengeti</a> na kambi</p>'),
+    null
+  );
+  // Never inside a word ("re-tour", "National-park-s").
+  assert.equal(conformTranslation('<p>The return transfer is part of every <a href="/tours/n">tour</a>.</p>', '<p>Le transfert retour est inclus dans chaque circuit.</p>'), null);
+  assert.equal(conformTranslation('<p>Every corner of the <a href="/d/tarangire">park</a>.</p>', '<p>Jede Ecke des Tarangire-Nationalparks.</p>'), null);
+  // Never when the name is there twice ("Mara nyingi" is "often").
+  assert.equal(conformTranslation('<p>Often the herds cross the <a href="/d/mara">Mara</a> in July.</p>', '<p>Mara nyingi makundi huvuka mto Mara mwezi Julai.</p>'), null);
+  // Never when the English also has the name unlinked.
+  assert.equal(conformTranslation('<p>Tarangire is known for elephants. Read our <a href="/blog/t">Tarangire</a> guide.</p>', '<p>Tarangire inajulikana kwa tembo. Soma mwongozo wetu wa Tarangire.</p>'), null);
+  // Never when two English links share the name.
+  assert.equal(
+    conformTranslation('<p>Read the <a href="/blog/s">Serengeti</a> guide, then book a <a href="/tours/s">Serengeti</a> tour.</p>', '<p>Buchen Sie eine Serengeti-Tour, nachdem Sie den Serengeti-Reiseführer gelesen haben.</p>'),
+    null
+  );
+  // Relinked next to a link the reply wrote differently: each keeps its own address.
+  const picked = '<p>Start in <a href="/destinations/arusha" data-link-id="1111">Arusha</a>, then fly to <a href="/destinations/serengeti" data-link-id="2222">Serengeti</a>.</p>';
+  assert.equal(
+    conformTranslation(picked, '<p>In die <a href="/destinations/serengeti">Serengeti</a> fliegen Sie, nachdem Sie in Arusha starten.</p>'),
+    '<p>In die <a href="/destinations/serengeti" data-link-id="2222">Serengeti</a> fliegen Sie, nachdem Sie in <a href="/destinations/arusha" data-link-id="1111">Arusha</a> starten.</p>'
+  );
+});
+
 test('only language codes pass as a locale', () => {
   assert.equal(localeOf('sw'), 'sw');
   assert.equal(localeOf('de-DE'), 'de');
@@ -174,6 +257,20 @@ test('no markup can be smuggled in through a translation', () => {
   assert.equal(conformTranslation(english, '<p>Weka <strong onclick="x()">mapema</strong>.</p>'), '<p>Weka <strong>mapema</strong>.</p>');
   // Brackets the English itself has may stay.
   assert.equal(conformTranslation('Children < 12 travel free', 'Watoto < 12 husafiri bure'), 'Watoto < 12 husafiri bure');
+  assert.equal(conformTranslation('<p>Children &lt; 12 <em>free</em></p>', '<p>Watoto &lt; 12 <em>bure</em></p>'), '<p>Watoto &lt; 12 <em>bure</em></p>');
+  // Text that would only turn into a tag once the English tags are put back.
+  const smuggled = [
+    ['<p>Fly to <strong>Arusha</strong> first.</p>', `<p>Ruka hadi <img src=x onerror=alert(1) t='<strong q="'">Arusha</strong>' > kwanza.</p>`],
+    ['<p><em>Early</em> flights to <a href="/d/arusha">Arusha</a>.</p>', `<p>Ndege hadi <a href="/d/arusha">Arusha</a> <img src=x onerror=alert(1) t='<em q="'">mapema</em>' >.</p>`],
+    ['<p>Stay at <a href="/stay/tes">Tarangire Elephant Springs</a> or <em>nearby</em>.</p>', `<p>Kaa Tarangire Elephant Springs au <img src=x onerror=alert(1) t='<em q="'">karibu</em>' >.</p>`],
+    // English with a raw '>' lends no budget for a half-open tag.
+    ['<p>Arusha > Tarangire > Serengeti</p>', '<p><img src=x onerror=alert(1)//</p>'],
+    ['<p>Fly from Arusha > Serengeti</p>', '<p>x <img src=x onerror=alert(1) </p>'],
+    ['Arusha > Serengeti', 'Habari <svg onload=alert(1)//']
+  ];
+  for (const [source, attack] of smuggled) {
+    assert.equal(conformTranslation(source, attack), null, attack);
+  }
 });
 
 const checkPieces = (text, budget) => {
